@@ -6,6 +6,77 @@ own Versioning section.
 
 ---
 
+## [1.2.3] - 2026-12-15
+
+A review of live `main` found fifteen issues: one that let a repository run its own code
+during a plain `daver check`, a fixture that had quietly turned CI red, an MCP server that
+judged agents by the profile meant for humans, and a set of smaller boundary, packaging and
+dependency gaps. Every one has a regression test that fails on 1.2.2. One behaviour change:
+the MCP server now runs `agent-operated` by default.
+
+### Security
+
+- **A repository could run code during `daver check` (high).** The regex worker added
+  in 1.2.2 ran `python -S -c`, which puts the working directory first on `sys.path`. The
+  working directory is usually the repository under examination, so a `json.py` or
+  `re.py` committed there ran on every `matches` gate (D-2 and D-5 among them), with exec
+  resolvers off. The worker now runs isolated (`-I`). A harmless `json.py` in a project
+  also broke those gates with "gate evaluation error"; that is fixed by the same change.
+- **Same class in the MCP launcher (medium).** `ai/mcp/launch.py` probed interpreters with
+  `python -c "import yaml, mcp..."` from the client's working directory. It now probes from
+  its own directory.
+- **Containment failed open at the filesystem root (low).** Three boundaries spelled
+  "inside" as `startswith(root + "/")`, which matches nothing when root is `/`; with
+  `--evidence-root /` any trust anchor was accepted. One shared `within()` check now.
+- **A profile name was a path (low).** `--profile ../../x` loaded any YAML as a profile,
+  and a profile's `options.root` could replace the evidence root the trust-anchor check
+  compares against. Profile names are now plain names, and the caller's root always wins.
+- **`daver --profile agent-operated check` ran baseline (medium).** The `check`
+  subcommand's own `--profile` default overwrote the value given before the subcommand;
+  same for `--evidence-root` and `--allow-exec-resolvers`. Subcommand options no longer
+  carry a default that can shadow the top-level flag.
+- **YAML aliases are refused in cycle documents (low).** A 467-byte document of nested
+  aliases took 8 seconds to check and each extra 52 bytes multiplied that by ten.
+- **Document text is escaped in reports (low).** A `cycle_id` with a newline and
+  `::error::` printed a GitHub Actions annotation; ANSI escapes could repaint the verdict
+  line. Exit codes were never affected.
+- **`sign-request` signs from stdin (low).** The recipe wrote the digest to a fixed
+  `/tmp/<subject>.digest` first, which another user on a shared machine could swap before
+  signing.
+- **Pinned MCP dependencies refreshed.** `ai/mcp/requirements.txt` (CI only) moves to
+  mcp 1.30.0, pyjwt 2.15.1 and certifi 2026.11.20, clearing the published advisories
+  against the previous pins. The stdio server does not use the HTTP, OAuth or JWT code
+  those advisories cover.
+- **Release workflow** passes step outputs through `env` and checks the plugin name and
+  version shape before using them.
+
+### Fixed
+
+- **The reference fixture expired (high, CI).** R-4 wants a drift check within 90 days,
+  and the fixture's is dated 2026-08-15, so since mid-November four tests and the
+  "Fixtures still behave" step failed on every run. `Spec.run()` takes an optional `now`
+  (library only; the CLI and MCP server always use the real clock), and the fixtures run
+  as of the date in `ai/engine/tests/fixtures/AS_OF`. The signing demo dates its own copy.
+- **X-2's fix text pointed at a refused location.** It said to add the key to
+  `.daver/allowed_signers`, inside the workspace, which has been refused since 1.1.1.
+  `ai/INSTALL.md` now shows how CI reads the anchor from `main` into `$RUNNER_TEMP`.
+- **The gate catalogue had drifted** (X-1..X-3 still under Execute, the old D-3 text) and
+  its generator crashed on a stale path. Fixed, regenerated, and a test now fails when the
+  catalogue is out of date.
+- **Release zip.** The plugin is now built with `git archive` and `.gitattributes`, so it
+  carries committed plugin files only. Before, `zip -r .` would have packed both
+  committed `.plugin` files (23 MB) into the next release. Those two files are no longer
+  tracked; release artifacts belong on GitHub Releases.
+- A cycle with an unknown `stage`, or `asset`/`shadow` set to null, now gets an error
+  message instead of a traceback.
+
+### Changed
+
+- **The MCP server runs `agent-operated` by default**, set with `DAVER_PROFILE`. Its
+  caller is always an agent, and on `baseline` X-2 was advisory, so
+  `daver_request_authorization` reported an unsigned cycle as ready. The profile is an
+  environment setting, never a tool argument, so an agent cannot pick its own.
+
 ## [1.2.2] - 2026-08-30
 
 A fresh audit of the whole AI layer (engine, schemas, CLI, spec) found eight real gaps,
