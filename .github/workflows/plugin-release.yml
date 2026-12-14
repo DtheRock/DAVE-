@@ -53,6 +53,10 @@ jobs:
         run: |
           version=$(python3 -c "import json;print(json.load(open('.claude-plugin/plugin.json'))['version'])")
           name=$(python3 -c "import json;print(json.load(open('.claude-plugin/plugin.json'))['name'])")
+          # Both end up in GITHUB_OUTPUT and in later commands. Hold them to the
+          # shape they are supposed to have before they go anywhere.
+          [[ "$name" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "bad plugin name: $name"; exit 1; }
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version: $version"; exit 1; }
           tag="${name}--v${version}"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
@@ -79,11 +83,10 @@ jobs:
 
       - name: Build .plugin artifact
         if: steps.gate.outputs.already_tagged == 'false'
-        # Same recipe as the cowork-plugin packaging flow: zip the plugin root,
-        # excluding only what a fresh CI checkout could even have that isn't
-        # part of the plugin. No .venv or __pycache__ to exclude here the way a
-        # local build needs to - a clean checkout never has them.
-        run: zip -r "dave-r.plugin" . -x ".git/*" -x ".github/*" -x "*.DS_Store"
+        # Committed content only, minus the export-ignore list in .gitattributes.
+        # `zip -r .` swept in whatever sat in the tree, including dist/ from the
+        # step above and any .plugin file that had been committed.
+        run: git archive --format=zip -o dave-r.plugin HEAD
 
       - name: Extract this version's CHANGELOG section for release notes
         if: steps.gate.outputs.already_tagged == 'false'
@@ -96,9 +99,13 @@ jobs:
         if: steps.gate.outputs.already_tagged == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
+          # Through env, not ${{ }} inside run:, so no value is ever parsed as script.
+          TAG: ${{ steps.gate.outputs.tag }}
+          VERSION: ${{ steps.gate.outputs.version }}
+          NOTES: ${{ steps.notes.outputs.path }}
         run: |
-          gh release create "${{ steps.gate.outputs.tag }}" \
+          gh release create "$TAG" \
             dave-r.plugin \
             dist/dave-r.skill \
-            --title "dave-r ${{ steps.gate.outputs.version }}" \
-            --notes-file "${{ steps.notes.outputs.path }}"
+            --title "dave-r $VERSION" \
+            --notes-file "$NOTES"

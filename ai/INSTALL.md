@@ -89,8 +89,12 @@ the allowlist root described below.
 **Cowork**: zip the repo and add it in chat, where it renders as an installable card:
 
 ```bash
-cd /absolute/path/to/DAVE-R && zip -qr /tmp/dave-r.plugin . -x '.git/*' -x '.DS_Store'
+cd /absolute/path/to/DAVE-R && git archive --format=zip -o /tmp/dave-r.plugin HEAD
 ```
+
+`git archive` packs committed files only, so local test caches, virtualenvs and old build
+outputs cannot leak into the zip; commit first if you have local edits you want in it.
+`.gitattributes` keeps CI files and release artifacts out.
 
 Attach `dave-r.plugin` to a Cowork conversation and accept the install prompt.
 

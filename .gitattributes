@@ -1,0 +1,7 @@
+# Paths `git archive` leaves out. The plugin zip is built with git archive
+# (plugin-release.yml, ai/INSTALL.md), so this is the list of what is not plugin.
+.github         export-ignore
+.gitattributes  export-ignore
+.gitignore      export-ignore
+scripts         export-ignore
+*.plugin        export-ignore
