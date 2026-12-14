@@ -7,6 +7,7 @@ spec/evidence.md (normative).
 from __future__ import annotations
 
 import datetime as _dt
+import functools
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -158,11 +159,36 @@ class Context:
         return unwrap(self.resolve_node(ref))
 
 
+@functools.lru_cache(maxsize=1)
+def _no_alias_loader():
+    """SafeLoader that refuses YAML aliases.
+
+    safe_load blocks object construction, not size. Aliases let a few hundred bytes
+    expand into millions of nodes the moment anything walks the tree (the
+    placeholder check, the signature digest, the resolver walk), and every one of
+    those walks runs on the document under examination. A cycle document is data;
+    it has no use for anchors that justifies that.
+    """
+    import yaml
+
+    class _Loader(yaml.SafeLoader):
+        def compose_node(self, parent, index):
+            if self.check_event(yaml.AliasEvent):
+                ev = self.peek_event()
+                raise yaml.composer.ComposerError(
+                    None, None,
+                    f"YAML alias '*{ev.anchor}' is not accepted in a cycle document; "
+                    f"write the value out in full", ev.start_mark)
+            return super().compose_node(parent, index)
+
+    return _Loader
+
+
 def load_cycle(path: str) -> dict:
     import json
     import yaml
     with open(path) as fh:
         text = fh.read()
     if path.endswith((".yaml", ".yml")):
-        return yaml.safe_load(text)
+        return yaml.load(text, Loader=_no_alias_loader())  # noqa: S506 - SafeLoader subclass
     return json.loads(text)

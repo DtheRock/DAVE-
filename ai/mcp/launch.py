@@ -51,8 +51,13 @@ CANDIDATES = [sys.executable, *_venv_candidates(),
 
 
 def qualifies(python_path):
+    # cwd=HERE, not the caller's directory: `python -c` puts the working directory
+    # first on sys.path, and an MCP client may start this launcher from the
+    # project it is working on. A yaml.py there would otherwise run on import.
+    # Not -I: that would also hide user-site installs (pip install --user) that
+    # server.py itself can import, and disqualify a working interpreter.
     try:
-        return subprocess.run([python_path, "-c", PROBE],
+        return subprocess.run([python_path, "-c", PROBE], cwd=HERE,
                                capture_output=True, timeout=10).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False

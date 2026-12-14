@@ -1,8 +1,8 @@
 {
   "$schema": "https://daver.dev/manifest/1.json",
   "framework": "DAVE+R",
-  "framework_version": "1.2.2",
-  "spec_version": "1.2.2",
+  "framework_version": "1.2.3",
+  "spec_version": "1.2.3",
   "author": "Demetrios Petropoulos",
   "license": "CC-BY-4.0",
   "spec_root": "ai/spec",

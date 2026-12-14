@@ -42,7 +42,9 @@ gates:
     remediation: >
       Run 'daver sign-request <cycle> --subject go_no_go', have the accountable owner
       sign the digest with their own key, and paste the detached signature into the
-      decision block. Add their public key to .daver/allowed_signers.
+      decision block. Their public key goes in an allowed_signers file outside the
+      workspace (~/.config/daver/allowed_signers, or --allowed-signers /
+      DAVER_ALLOWED_SIGNERS); one inside the workspace is refused.
 
   - id: X-3
     name: observed-values-reverifiable

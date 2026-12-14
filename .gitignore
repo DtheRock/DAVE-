@@ -6,6 +6,12 @@ dist/
 .daver/resolvers.json
 *.digest
 *.digest.sig
+go_no_go.sig
+enforcement.sig
+
+# build outputs: release artifacts go to GitHub Releases, not the tree
+*.plugin
+*.skill
 
 # working file, not part of the project
 PR_BODY.md

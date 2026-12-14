@@ -17,6 +17,10 @@ name: DAVE+R gates
 #    is what makes this workflow safe to run on untrusted contributions.
 # 4. `permissions: contents: read` and no secrets means a hostile PR gets, at
 #    worst, wasted compute.
+# 5. Under agent-operated, X-2 verifies signatures against an allowed_signers
+#    file that must sit outside this checkout; a copy inside it is refused,
+#    because a PR could edit it. See "Where the trust anchor lives" in
+#    ai/INSTALL.md for the step that reads it from main into $RUNNER_TEMP.
 # ---------------------------------------------------------------------------
 
 on:
@@ -105,14 +109,26 @@ jobs:
           DAVER_PROFILE: agent-operated
 
       - name: Fixtures still behave as documented
+        # Skipping the fixtures above must not mean nobody checks them. They are
+        # evaluated as of the date they describe (fixtures/AS_OF), not the wall
+        # clock: R-4 wants a drift check within 90 days, so against the real date
+        # the reference fixture expires and this step fails for a reason that
+        # has nothing to do with the change under review.
         run: |
-          set -e
-          # Skipping the fixtures above must not mean nobody checks them.
-          python3 ai/engine/daver_cli.py check ai/engine/tests/fixtures/reference.cycle.yaml \
-            --stage refine --profile baseline
-          ! python3 ai/engine/daver_cli.py check ai/engine/tests/fixtures/reference.cycle.yaml \
-            --stage refine --profile agent-operated
-          echo "reference fixture: advances under baseline, blocks under agent-operated (X-2 unsigned). Correct."
+          python3 - <<'PY'
+          import datetime as dt, sys
+          sys.path.insert(0, "ai/engine")
+          from daver import Spec, load_cycle
+          fix = "ai/engine/tests/fixtures/"
+          as_of = dt.datetime.fromisoformat(open(fix + "AS_OF").read().strip()).replace(tzinfo=dt.timezone.utc)
+          c = load_cycle(fix + "reference.cycle.yaml")
+          base = Spec(profile="baseline").run(c, stage="refine", now=as_of)
+          agent = Spec(profile="agent-operated").run(c, stage="refine", now=as_of)
+          assert base.can_advance, [r.id for r in base.blockers]
+          assert not agent.can_advance and "X-2" in {r.id for r in agent.blockers}
+          print(f"reference fixture as of {as_of.date()}: advances under baseline, "
+                "blocks under agent-operated (X-2 unsigned). Correct.")
+          PY
 
       - name: Exception sweep
         if: always()

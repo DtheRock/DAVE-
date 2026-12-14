@@ -121,8 +121,10 @@ the forgery verified.
 
 **Control now.** The anchor is resolved from operator space (`~/.config/daver/allowed_signers`)
 and an anchor located inside the audited workspace is **refused**, not trusted. Public keys
-are not secrets: commit your own `allowed_signers` to your own repository and verify against
-that committed copy.
+are not secrets, so `allowed_signers` can live in version control, but CI must read it from
+the protected branch into a directory outside the checkout under examination; a copy in
+that checkout is inside the workspace and a pull request could edit it (see
+`ai/INSTALL.md`).
 
 **Residual risk:** key hygiene. A signing key on the same machine the agent controls, or
 in an agent-readable secret store, defeats this entirely. Signing keys belong on the

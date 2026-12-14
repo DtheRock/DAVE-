@@ -44,6 +44,12 @@ MATCH_TIMEOUT_SECONDS = 1.0
 # The worker run in a subprocess for _search_with_timeout. Stdlib-only (json,
 # re, sys) so it needs no path setup; pattern/subject arrive via stdin as JSON
 # to avoid any shell-quoting or argv-length concerns with adversarial input.
+#
+# It runs isolated (-I): `python -c` otherwise puts the working directory first
+# on sys.path, and the working directory is usually the repository under
+# examination. A json.py or re.py committed there would be imported in place of
+# the stdlib module and run on every `matches` gate, exec resolvers or not.
+_MATCH_WORKER_FLAGS = ("-I", "-S")
 _MATCH_WORKER_SRC = (
     "import json, re, sys\n"
     "d = json.loads(sys.stdin.read())\n"
@@ -79,7 +85,7 @@ def _search_with_timeout(pattern: str, subject: str, timeout: float):
     """
     try:
         proc = subprocess.run(
-            [sys.executable, "-S", "-c", _MATCH_WORKER_SRC],
+            [sys.executable, *_MATCH_WORKER_FLAGS, "-c", _MATCH_WORKER_SRC],
             input=json.dumps({"pattern": pattern, "subject": subject}),
             capture_output=True, text=True, timeout=timeout,
         )

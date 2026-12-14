@@ -89,8 +89,12 @@ the allowlist root described below.
 **Cowork**: zip the repo and add it in chat, where it renders as an installable card:
 
 ```bash
-cd /absolute/path/to/DAVE-R && zip -qr /tmp/dave-r.plugin . -x '.git/*' -x '.DS_Store'
+cd /absolute/path/to/DAVE-R && git archive --format=zip -o /tmp/dave-r.plugin HEAD
 ```
+
+`git archive` packs committed files only, so local test caches, virtualenvs and old build
+outputs cannot leak into the zip; commit first if you have local edits you want in it.
+`.gitattributes` keeps CI files and release artifacts out.
 
 Attach `dave-r.plugin` to a Cowork conversation and accept the install prompt.
 
@@ -208,9 +212,22 @@ key and forge a human sign-off. Default search order:
 2. `~/.config/daver/allowed_signers`
 3. `~/.daver/allowed_signers`
 
-Any candidate inside the audited workspace is refused. Public keys are not secrets, so the
-recommended pattern is to commit your own `allowed_signers` to your own repository and
-verify against that committed copy in CI.
+Any candidate inside the audited workspace is refused. Public keys are not secrets, so you
+can keep `allowed_signers` in version control, but not in the same checkout CI is
+examining: there it is inside the workspace, and a pull request could edit it. Read it
+from the protected branch into the runner's temp directory instead:
+
+```yaml
+- name: Trust anchor from main, outside the workspace
+  run: |
+    git fetch --depth=1 origin main
+    git show origin/main:security/allowed_signers > "$RUNNER_TEMP/allowed_signers"
+    echo "DAVER_ALLOWED_SIGNERS=$RUNNER_TEMP/allowed_signers" >> "$GITHUB_ENV"
+```
+
+The path inside the repository (`security/allowed_signers` here) is yours to choose. A
+private repository needs `persist-credentials: true` on checkout, or a token, for the
+fetch.
 
 ## Do I need a logging or telemetry backend?
 
@@ -246,7 +263,7 @@ value. See `ai/engine/daver/resolvers.py`; `file` is about thirty lines.
 ```bash
 python3 ai/engine/daver_cli.py lint                                    # spec self-check
 python3 ai/engine/daver_cli.py check ai/engine/tests/fixtures/reference.cycle.yaml --stage refine
-pip install pytest && python3 -m pytest ai/engine/tests -q             # 146 tests
+pip install pytest && python3 -m pytest ai/engine/tests -q             # 168 tests
 bash ai/examples/signing/demo.sh                                       # needs ssh-keygen
 ```
 

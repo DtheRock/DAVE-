@@ -11,6 +11,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from daver import Spec, load_cycle  # noqa: E402
+from fixture_clock import FIXTURE_AS_OF  # noqa: E402
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures")
 
@@ -21,7 +22,8 @@ def spec():
 
 
 def _report(spec, name, stage="execute"):
-    return spec.run(load_cycle(os.path.join(FIX, f"{name}.cycle.yaml")), stage=stage)
+    return spec.run(load_cycle(os.path.join(FIX, f"{name}.cycle.yaml")), stage=stage,
+                    now=FIXTURE_AS_OF)
 
 
 def _blocked(rep):
