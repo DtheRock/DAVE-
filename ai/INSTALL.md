@@ -208,9 +208,22 @@ key and forge a human sign-off. Default search order:
 2. `~/.config/daver/allowed_signers`
 3. `~/.daver/allowed_signers`
 
-Any candidate inside the audited workspace is refused. Public keys are not secrets, so the
-recommended pattern is to commit your own `allowed_signers` to your own repository and
-verify against that committed copy in CI.
+Any candidate inside the audited workspace is refused. Public keys are not secrets, so you
+can keep `allowed_signers` in version control, but not in the same checkout CI is
+examining: there it is inside the workspace, and a pull request could edit it. Read it
+from the protected branch into the runner's temp directory instead:
+
+```yaml
+- name: Trust anchor from main, outside the workspace
+  run: |
+    git fetch --depth=1 origin main
+    git show origin/main:security/allowed_signers > "$RUNNER_TEMP/allowed_signers"
+    echo "DAVER_ALLOWED_SIGNERS=$RUNNER_TEMP/allowed_signers" >> "$GITHUB_ENV"
+```
+
+The path inside the repository (`security/allowed_signers` here) is yours to choose. A
+private repository needs `persist-credentials: true` on checkout, or a token, for the
+fetch.
 
 ## Do I need a logging or telemetry backend?
 

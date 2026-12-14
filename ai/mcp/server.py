@@ -6,10 +6,14 @@ skill are two consumers of ONE spec: every gate executed here is loaded from
 spec/gates/*.yaml at runtime, so the two can never drift apart.
 
 Security posture, deliberate:
-  * The server executes NO commands. Exec resolvers are never enabled here, and
-    the server refuses to run if the environment tries to turn them on. A tool
-    surface driven by a language model is the last place to accept a
-    config-file-to-subprocess path.
+  * The server runs NO command named by the repository or the cycle document.
+    Exec resolvers are never enabled here, and the server refuses to run if the
+    environment tries to turn them on. A tool surface driven by a language model
+    is the last place to accept a config-file-to-subprocess path. The only child
+    process is the engine's own isolated (-I) regex worker for `matches` gates.
+  * The gate profile is an operator setting (DAVER_PROFILE, default
+    agent-operated), never a tool argument. Every caller of this server is an
+    agent, and an agent must not be able to choose the profile that judges it.
   * It cannot authorize enforcement. There is no tool that writes an approval
     signature. `daver_request_authorization` prepares the artifact a named human
     must sign out-of-band, and says so.
@@ -33,6 +37,7 @@ from mcp.server.fastmcp import FastMCP
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "engine"))
 from daver import Spec, load_cycle, render, resolvers  # noqa: E402
+from daver.paths import within  # noqa: E402
 
 _workspace_env = os.environ.get("DAVER_WORKSPACE")
 if not _workspace_env:
@@ -56,8 +61,16 @@ if resolvers.exec_enabled():
         "declared in the repository under examination; that is not a capability an "
         "MCP tool surface should expose.")
 
+# The profile is the operator's choice, not the caller's. Defaulting to baseline
+# here made X-1/X-2/X-3 advisory on the one surface whose caller is always an
+# agent, which is exactly the case agent-operated exists for.
+PROFILE = os.environ.get("DAVER_PROFILE") or "agent-operated"
+
 # One boundary, applied to gates, resolvers and the trust anchor alike.
-SPEC = Spec(os.environ.get("DAVER_SPEC"), evidence_root=WORKSPACE)
+try:
+    SPEC = Spec(os.environ.get("DAVER_SPEC"), profile=PROFILE, evidence_root=WORKSPACE)
+except KeyError as e:
+    raise SystemExit(f"dave-r MCP server: DAVER_PROFILE: {e.args[0]}")
 mcp = FastMCP("dave-r")
 
 
@@ -68,7 +81,7 @@ def _safe_path(p: str) -> str:
     out of the root, and a cloned repository brings its symlinks with it.
     """
     full = os.path.realpath(os.path.join(WORKSPACE, p))
-    if not (full == WORKSPACE or full.startswith(WORKSPACE + os.sep)):
+    if not within(full, WORKSPACE):
         raise ValueError(f"path escapes workspace root: {p}")
     if not os.path.isfile(full):
         raise FileNotFoundError(f"no cycle document at {p}")
@@ -337,6 +350,7 @@ def daver_spec_info() -> str:
         "spec_version": open(os.path.join(SPEC.root, "VERSION")).read().strip(),
         "spec_root": SPEC.root,
         "workspace": WORKSPACE,
+        "profile": SPEC.profile.get("id", PROFILE),
         "exec_resolvers": "disabled (this server never enables them)",
         "registered_resolvers": resolvers.registered(),
         "core_gates": core,

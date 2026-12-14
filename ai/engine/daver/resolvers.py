@@ -46,6 +46,7 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from .model import is_evidence, provenance_of
+from .paths import within
 
 # Interpreters that turn an "argv list" back into arbitrary code execution.
 _INTERPRETERS = {
@@ -118,7 +119,7 @@ def _confine(root: str, candidate: str) -> str:
     """Resolve `candidate` under `root`, refusing traversal AND symlink escape."""
     real_root = os.path.realpath(root)
     full = os.path.realpath(os.path.join(real_root, candidate))
-    if not (full == real_root or full.startswith(real_root + os.sep)):
+    if not within(full, real_root):
         raise ValueError(f"path escapes evidence root: {candidate}")
     # Refuse a symlink anywhere along the path, even one that lands inside the
     # root: following it is how a cloned repo reads files the operator never

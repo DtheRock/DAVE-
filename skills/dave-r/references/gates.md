@@ -7,7 +7,7 @@ Generated from `spec/gates/` and `spec/adapters/`. Do not edit by hand.
 ## Define
 
 ### D-0 - no-unfilled-placeholders
-`blocking` · define  **(new in spec 1.0.0)**
+`blocking` · define  **(new in spec 1.1.0)**
 
 Found by pointing a live agent at a fresh scaffold. `raci.accountable.identity` of
 "TODO" satisfied D-5: it exists, and it does not match the team/group pattern. A cycle
@@ -36,11 +36,12 @@ against it can never earn enforcement.
 ### D-3 - guardrails-are-numeric
 `blocking` · define
 
-Prose guardrails are unenforceable. A tolerance of exactly zero is also rejected: no
-statistical control can guarantee it, so declaring it guarantees a later argument
-instead of a later measurement.
+Prose guardrails are unenforceable. A tolerance or budget of exactly zero is also
+rejected, for both guardrails: no statistical control can guarantee zero false
+positives, and no real system has zero added latency, so declaring either guarantees a
+later argument instead of a later measurement.
 
-**Fix:** Declare a false positive budget as a fraction (e.g. 0.001) and a latency budget in ms at a stated percentile.
+**Fix:** Declare a false positive budget as a fraction (e.g. 0.001) and a latency budget in ms, greater than zero, at a stated percentile.
 
 ### D-4 - metrics-have-baselines
 `blocking` · define
@@ -247,6 +248,37 @@ person who took accountability in Define.
 
 **Fix:** The accountable owner named in the Definition Brief must personally sign the go decision.
 
+### X-1 - audit-chain-intact
+`advisory` · validate  **(new in spec 1.1.0)**
+
+The audit log records what the agent did, and the agent writes it. An agent that skipped
+a step could simply not record skipping it. Chaining each entry to its predecessor makes
+deletion, reordering and editing detectable after the fact.
+
+**Fix:** Run 'daver chain <cycle>' after each agent action. A broken chain names the entry where it broke.
+
+### X-2 - decisions-cryptographically-signed
+`advisory` · validate  **(new in spec 1.1.0)**
+
+'authored_by_agent: false' is a field the agent writes. That is a promise, not a
+control. A detached signature over a canonical digest of the decision AND the evidence
+it rests on is a control: the agent has no private key, so it cannot produce one. The
+digest deliberately covers the guardrails, the baseline and the measured results, so
+widening a tolerance or editing a number after the fact invalidates the signature rather
+than silently riding on it.
+
+**Fix:** Run 'daver sign-request <cycle> --subject go_no_go', have the accountable owner sign the digest with their own key, and paste the detached signature into the decision block. Their public key goes in an allowed_signers file outside the workspace (~/.config/daver/allowed_signers, or --allowed-signers / DAVER_ALLOWED_SIGNERS); one inside the workspace is refused.
+
+### X-3 - observed-values-reverifiable
+`advisory` · validate  **(new in spec 1.1.0)**
+
+Evidence typing says an observed value must carry a re-runnable source. Nothing re-ran
+it. A source string that resolves to nothing looked identical to a real measurement,
+which made the whole evidence contract an honour system. This gate re-executes each
+source and compares.
+
+**Fix:** Register a resolver for each telemetry system in use, then run 'daver verify <cycle>'. Drift means the world changed or the number was wrong; unresolvable means the source was never real.
+
 ## Execute
 
 ### E-1 - staged-rollout-with-abort-criteria
@@ -306,37 +338,6 @@ governed path, in one line, with no mechanism. This gate is that mechanism: an e
 cycle cannot close until it has been backfilled to the standard of a planned one.
 
 **Fix:** Emergency track buys you a shortened shadow window, not an exemption from evidence. Backfill the baseline, evasion analysis and change record within the adapter's backfill window.
-
-### X-1 - audit-chain-intact
-`advisory` · execute  **(new in spec 1.0.0)**
-
-The audit log records what the agent did, and the agent writes it. An agent that skipped
-a step could simply not record skipping it. Chaining each entry to its predecessor makes
-deletion, reordering and editing detectable after the fact.
-
-**Fix:** Run 'daver chain <cycle>' after each agent action. A broken chain names the entry where it broke.
-
-### X-2 - decisions-cryptographically-signed
-`advisory` · execute  **(new in spec 1.0.0)**
-
-'authored_by_agent: false' is a field the agent writes. That is a promise, not a
-control. A detached signature over a canonical digest of the decision AND the evidence
-it rests on is a control: the agent has no private key, so it cannot produce one. The
-digest deliberately covers the guardrails, the baseline and the measured results, so
-widening a tolerance or editing a number after the fact invalidates the signature rather
-than silently riding on it.
-
-**Fix:** Run 'daver sign-request <cycle> --subject go_no_go', have the accountable owner sign the digest with their own key, and paste the detached signature into the decision block. Add their public key to .daver/allowed_signers.
-
-### X-3 - observed-values-reverifiable
-`advisory` · execute  **(new in spec 1.0.0)**
-
-Evidence typing says an observed value must carry a re-runnable source. Nothing re-ran
-it. A source string that resolves to nothing looked identical to a real measurement,
-which made the whole evidence contract an honour system. This gate re-executes each
-source and compares.
-
-**Fix:** Register a resolver for each telemetry system in use, then run 'daver verify <cycle>'. Drift means the world changed or the number was wrong; unresolvable means the source was never real.
 
 ## Refine
 

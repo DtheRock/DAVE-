@@ -24,6 +24,8 @@ import subprocess
 import tempfile
 from typing import Any
 
+from .paths import within
+
 NAMESPACE = "dave-r"
 
 SIGNED_SUBJECTS = {
@@ -115,8 +117,7 @@ def resolve_trust_anchor(explicit: str | None = None,
     ws = os.path.realpath(workspace) if workspace else os.path.realpath(os.getcwd())
 
     def inside_workspace(path: str) -> bool:
-        rp = os.path.realpath(path)
-        return rp == ws or rp.startswith(ws + os.sep)
+        return within(path, ws)
 
     candidates: list[tuple[str, str]] = []
     if explicit:
@@ -178,11 +179,11 @@ def signature_subject(cycle: dict, subject: str) -> dict:
         "accountable": ((brief.get("raci") or {}).get("accountable") or {}).get("identity"),
         "guardrails": brief.get("guardrails"),
         "triage_track": (brief.get("triage") or {}).get("track"),
-        "critical_flows": digest(brief.get("asset", {}).get("critical_flows")),
+        "critical_flows": digest((brief.get("asset") or {}).get("critical_flows")),
         "threat_scenarios": digest(brief.get("threat_scenarios")),
         "measured": vp.get("measured"),
         "baseline": vp.get("baseline"),
-        "shadow": {k: vp.get("shadow", {}).get(k) for k in ("start", "end", "mode", "duration_days")},
+        "shadow": {k: (vp.get("shadow") or {}).get(k) for k in ("start", "end", "mode", "duration_days")},
         "evasion_analysis": digest(vp.get("evasion_analysis")),
         "exception_register": digest(cycle.get("exception_register")),
         "control_matrix": digest(cycle.get("control_matrix")),
@@ -210,10 +211,13 @@ def sign_request(cycle: dict, subject: str, key_hint: str = "~/.ssh/id_ed25519")
         "digest": d,
         "must_be_signed_by": who,
         "namespace": NAMESPACE,
+        # Signs from stdin. The previous recipe wrote the digest to a fixed
+        # /tmp/<subject>.digest first; on a shared machine another user can
+        # create or swap that file before ssh-keygen reads it, and the owner then
+        # signs a digest they never saw.
         "how": [
-            f"echo -n {d} > /tmp/{subject}.digest",
-            f"ssh-keygen -Y sign -f {key_hint} -n {NAMESPACE} /tmp/{subject}.digest",
-            f"# then paste the contents of /tmp/{subject}.digest.sig into",
+            f"printf '%s' {d} | ssh-keygen -Y sign -f {key_hint} -n {NAMESPACE} > {subject}.sig",
+            f"# then paste the contents of {subject}.sig into",
             f"# {'.'.join(SIGNED_SUBJECTS[subject])}.detached_signature",
         ],
         "note": "The agent has no private key. It cannot produce this signature, which "

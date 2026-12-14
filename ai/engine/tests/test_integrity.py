@@ -9,6 +9,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from daver import Spec, integrity, load_cycle, resolvers  # noqa: E402
+from fixture_clock import FIXTURE_AS_OF  # noqa: E402
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures")
 HAS_SSH = shutil.which("ssh-keygen") is not None
@@ -216,12 +217,12 @@ def test_unknown_system_never_counts_as_verified():
 
 def test_baseline_lets_reference_cycle_advance():
     c = load_cycle(os.path.join(FIX, "reference.cycle.yaml"))
-    assert Spec(profile="baseline").run(c, stage="refine").can_advance
+    assert Spec(profile="baseline").run(c, stage="refine", now=FIXTURE_AS_OF).can_advance
 
 
 def test_agent_operated_requires_signatures():
     c = load_cycle(os.path.join(FIX, "reference.cycle.yaml"))
-    rep = Spec(profile="agent-operated").run(c, stage="refine")
+    rep = Spec(profile="agent-operated").run(c, stage="refine", now=FIXTURE_AS_OF)
     assert not rep.can_advance
     assert "X-2" in {r.id for r in rep.blockers}
 
@@ -313,7 +314,7 @@ def test_real_pass_is_not_marked_vacuous():
 
 def test_report_separates_passed_from_not_applicable():
     c = load_cycle(os.path.join(FIX, "reference.cycle.yaml"))
-    rep = Spec().run(c, stage="refine")
+    rep = Spec().run(c, stage="refine", now=FIXTURE_AS_OF)
     na = {r.id for r in rep.not_applicable}
     assert na, "reference cycle should have at least one n/a gate"
     assert not (na & {r.id for r in rep.passed}), "a gate cannot be both passed and n/a"

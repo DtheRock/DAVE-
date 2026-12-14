@@ -44,6 +44,13 @@ Claude Desktop / Claude Code config:
 `DAVER_WORKSPACE` is an allowlist root. Cycle paths arrive as untrusted tool input, so
 they are resolved inside it and traversal is rejected.
 
+`DAVER_PROFILE` picks the gate profile (default `agent-operated`). The caller of this
+server is always an agent, so the default is the profile the framework says to use the
+moment an agent participates: X-1, X-2 and X-3 block. Set `regulated` to tighten it, or
+`baseline` to make the integrity gates advisory again. It is an environment setting on
+purpose, never a tool argument, so the agent calling the tools cannot pick a weaker
+profile for itself.
+
 ## Tools
 
 | Tool | Purpose |
@@ -62,10 +69,13 @@ they are resolved inside it and traversal is rejected.
 
 ## Security posture
 
-- **Executes no commands.** Exec resolvers are never enabled here, and the server
-  **refuses to start** if the environment tries to turn them on. A tool surface driven
-  by a language model acting on content it discovered is the last place to accept a
-  config-file-to-`subprocess` path.
+- **Runs no command from the repository or the cycle document.** Exec resolvers are
+  never enabled here, and the server **refuses to start** if the environment tries to
+  turn them on. A tool surface driven by a language model acting on content it
+  discovered is the last place to accept a config-file-to-`subprocess` path. The one
+  child process it does start is the engine's own regex worker for `matches` gates
+  (a hard timeout against catastrophic backtracking): the same interpreter, isolated
+  with `-I`, running a fixed stdlib-only script.
 - **Reaches no production system.** No WAF, no cloud API, no deployment pipeline. It
   reads and checks documents.
 - **Cannot authorize enforcement.** No tool writes an approval signature.

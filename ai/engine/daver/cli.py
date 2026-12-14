@@ -6,10 +6,12 @@ import json
 import os
 import sys
 
+import yaml
+
 from . import integrity, resolvers
 from .gates import STAGES, Spec
 from .model import load_cycle
-from .report import render
+from .report import clean, render
 
 
 def _spec(args) -> Spec:
@@ -27,8 +29,14 @@ def _apply_exec_flag(args) -> None:
 
 def _dump(path: str, cycle: dict) -> None:
     import yaml
+    class _NoAliasDumper(yaml.SafeDumper):
+        # load_cycle refuses aliases, so never write one.
+        def ignore_aliases(self, data):
+            return True
+
     with open(path, "w") as fh:
-        yaml.safe_dump(cycle, fh, sort_keys=False, width=100, allow_unicode=True)
+        yaml.dump(cycle, fh, Dumper=_NoAliasDumper, sort_keys=False, width=100,
+                  allow_unicode=True)
 
 
 def cmd_check(args) -> int:
@@ -185,7 +193,7 @@ def cmd_verify(args) -> int:
     if c["no_resolver"]:
         systems = sorted({f.get("system") for f in r["findings"]
                           if f["status"] == "no_resolver" and f.get("system")})
-        print(f"  unwired systems: {', '.join(systems)}")
+        print(f"  unwired systems: {clean(', '.join(systems))}")
         print("  Register a resolver per system, export those measurements to a JSON file "
               "and point the sources at it, or run --strict to treat this as a failure.")
     print(f"  match {c['match']}, drift {c['drift']}, unresolvable {c['unresolvable']}, "
@@ -196,8 +204,8 @@ def cmd_verify(args) -> int:
         print("  exec resolvers: disabled (default). Enable with --allow-exec-resolvers "
               "only against a repository you trust.")
     for f in r["findings"]:
-        print(f"\n  [{f['status']}] {f['path']}")
-        print(f"      {f.get('detail','')}")
+        print(f"\n  [{clean(f['status'])}] {clean(f['path'])}")
+        print(f"      {clean(f.get('detail',''))}")
     return 0 if r["ok"] else 1
 
 
@@ -220,9 +228,9 @@ def cmd_audit(args) -> int:
 def cmd_sign_request(args) -> int:
     """Print what a human must sign. This command cannot sign anything."""
     r = integrity.sign_request(load_cycle(args.cycle), args.subject, args.key)
-    print(f"cycle:    {r['cycle_id']}")
+    print(f"cycle:    {clean(r['cycle_id'])}")
     print(f"subject:  {r['subject']}")
-    print(f"signer:   {r['must_be_signed_by']}")
+    print(f"signer:   {clean(r['must_be_signed_by'])}")
     print(f"digest:   {r['digest']}")
     print("\nThe accountable owner runs, on their own machine:\n")
     for line in r["how"]:
@@ -293,9 +301,9 @@ def cmd_sweep(args) -> int:
     else:
         print(f"swept {cycles} cycle(s), {len(rows)} exception(s) need attention\n")
         for r in rows:
-            print(f"  {r['cycle']} / {r['id']}: {r.get('scope','')}")
+            print(f"  {clean(r['cycle'])} / {clean(r['id'])}: {clean(r.get('scope',''))}")
             for f in r["flags"]:
-                print(f"      - {f}")
+                print(f"      - {clean(f)}")
     return 1 if rows else 0
 
 
@@ -337,9 +345,15 @@ def main(argv=None) -> int:
     c.add_argument("--only", action="store_true", help="this stage only, not cumulative")
     c.add_argument("--json", action="store_true")
     c.add_argument("-v", "--verbose", action="store_true", help="also list passing gates")
-    c.add_argument("--profile", help="baseline (default), agent-operated, regulated")
-    c.add_argument("--evidence-root", help="containment root for resolvers and trust anchor")
-    c.add_argument("--allow-exec-resolvers", action="store_true", help=EXEC_HELP)
+    # default=SUPPRESS on every option the top-level parser also defines. A plain
+    # subparser default (None, False) overwrote the value parsed before the
+    # subcommand, so `daver --profile agent-operated check x` ran baseline.
+    keep = argparse.SUPPRESS
+    c.add_argument("--profile", default=keep,
+                   help="baseline (default), agent-operated, regulated")
+    c.add_argument("--evidence-root", default=keep,
+                   help="containment root for resolvers and trust anchor")
+    c.add_argument("--allow-exec-resolvers", action="store_true", default=keep, help=EXEC_HELP)
     c.set_defaults(func=cmd_check)
 
     g = sub.add_parser("gates", help="list gates, or explain one")
@@ -365,8 +379,8 @@ def main(argv=None) -> int:
     v = sub.add_parser("verify", help="re-run every observed source and compare")
     v.add_argument("cycle")
     v.add_argument("--tolerance", type=float, default=0.02)
-    v.add_argument("--evidence-root", help="containment root for resolvers")
-    v.add_argument("--allow-exec-resolvers", action="store_true", help=EXEC_HELP)
+    v.add_argument("--evidence-root", default=keep, help="containment root for resolvers")
+    v.add_argument("--allow-exec-resolvers", action="store_true", default=keep, help=EXEC_HELP)
     v.add_argument("--strict", action="store_true", help="unregistered systems fail rather than skip")
     v.add_argument("--json", action="store_true")
     v.set_defaults(func=cmd_verify)
@@ -388,7 +402,8 @@ def main(argv=None) -> int:
     vs = sub.add_parser("verify-signatures", help="verify detached human signatures")
     vs.add_argument("cycle")
     vs.add_argument("--allowed-signers")
-    vs.add_argument("--evidence-root", help="the workspace; a trust anchor inside it is refused")
+    vs.add_argument("--evidence-root", default=keep,
+                    help="the workspace; a trust anchor inside it is refused")
     vs.set_defaults(func=cmd_verify_signatures)
 
     sw = sub.add_parser("sweep", help="portfolio-wide exception hygiene")
@@ -402,7 +417,17 @@ def main(argv=None) -> int:
     pf.set_defaults(func=cmd_profiles)
 
     args = ap.parse_args(argv)
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (KeyError, ValueError, OSError, yaml.YAMLError) as e:
+        # A bad document, profile, stage or path is an input error, not a crash:
+        # say what was wrong and exit 2, distinct from 1 (gates blocked).
+        msg = e.args[0] if isinstance(e, KeyError) and e.args else e
+        first, *rest = str(msg).splitlines() or [""]
+        # Each line escaped and indented: a YAML error quotes the document.
+        print(f"daver: error: {clean(first)}" + "".join(f"\n  {clean(x)}" for x in rest),
+              file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

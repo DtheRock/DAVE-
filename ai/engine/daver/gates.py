@@ -1,7 +1,9 @@
 """Gate loading and execution."""
 from __future__ import annotations
 
+import datetime as _dt
 import os
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -12,6 +14,8 @@ from .expr import evaluate
 from .model import Context
 
 STAGES = ["define", "architect", "validate", "execute", "refine"]
+
+_PROFILE_NAME = re.compile(r"[a-z0-9][a-z0-9-]*")
 
 
 def _spec_root(explicit: str | None = None) -> str:
@@ -128,10 +132,16 @@ class Spec:
 
     def _load_profile(self, name: str) -> dict:
         pdir = os.path.join(self.root, "profiles")
+        avail = sorted(f[:-5] for f in os.listdir(pdir) if f.endswith(".yaml")) \
+            if os.path.isdir(pdir) else []
+        # A profile is a name, not a path. It was joined into one unchecked, so
+        # "../../anything" loaded any YAML on disk as a profile, including one
+        # that marks every gate advisory.
+        if not _PROFILE_NAME.fullmatch(str(name)):
+            raise KeyError(f"invalid profile name '{name}'. Known: {avail}")
         path = os.path.join(pdir, f"{name}.yaml")
         if not os.path.isfile(path):
-            avail = [f[:-5] for f in os.listdir(pdir)] if os.path.isdir(pdir) else []
-            raise KeyError(f"unknown profile '{name}'. Known: {sorted(avail)}")
+            raise KeyError(f"unknown profile '{name}'. Known: {avail}")
         with open(path) as fh:
             return yaml.safe_load(fh) or {}
 
@@ -157,7 +167,10 @@ class Spec:
                     passed, reason = False, f"check '{g['check']}' is not implemented by this executor"
                 else:
                     opts = dict(self.profile.get("options") or {})
-                    opts.setdefault("root", self.root_for_evidence)
+                    # The caller's boundary always wins. setdefault let a profile's
+                    # own options.root replace it, which moved the workspace the
+                    # trust-anchor check compares against.
+                    opts["root"] = self.root_for_evidence
                     outcome = fn(ctx.cycle, opts)
                     if len(outcome) == 3:
                         passed, reason, applicable = outcome
@@ -180,17 +193,30 @@ class Spec:
             added_in=g.get("added_in"), source=source,
         )
 
-    def run(self, cycle: dict, stage: str | None = None, cumulative: bool = True) -> CycleReport:
+    def run(self, cycle: dict, stage: str | None = None, cumulative: bool = True,
+            now: _dt.datetime | None = None) -> CycleReport:
         """Run gates for a stage. Cumulative runs every stage up to and including it,
-        because a Validate pass that rests on a broken Define is not a pass."""
+        because a Validate pass that rests on a broken Define is not a pass.
+
+        `now` pins the clock that `$now` references resolve against. Library use
+        only: tests and fixtures need a fixed date, or a fixture written today
+        fails R-4 in ninety days. Deliberately not exposed on the CLI or the MCP
+        server, where it would let a caller re-date an expired exception.
+        """
+        if not isinstance(cycle, dict):
+            raise ValueError("cycle document must be a mapping at the top level")
         adapter = self.adapter(cycle.get("adapter", ""))
         target = stage or cycle.get("stage", "define")
         if target == "closed":
             target = "refine"
+        if target not in STAGES:
+            raise ValueError(f"unknown stage '{target}'. Known: {STAGES + ['closed']}")
         idx = STAGES.index(target)
         stages = STAGES[: idx + 1] if cumulative else [target]
 
         ctx = Context(cycle=cycle, adapter=adapter)
+        if now is not None:
+            ctx.now = now if now.tzinfo else now.replace(tzinfo=_dt.timezone.utc)
         report = CycleReport(cycle.get("cycle_id", "?"), adapter["id"], target,
                              profile=self.profile.get("id", "baseline"))
 

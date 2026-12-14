@@ -20,6 +20,17 @@ trap 'rm -rf "$WORK" "$OPERATOR"' EXIT
 
 cp "$ROOT/engine/tests/fixtures/reference.cycle.yaml" "$WORK/cycle.yaml"
 
+# The fixture is dated, and R-4 wants an evasion drift check in the last 90 days.
+# Date this copy's check today so the output shows the signature step, not the
+# calendar.
+python3 - "$WORK/cycle.yaml" <<'PY'
+import datetime, sys, yaml
+p = sys.argv[1]
+c = yaml.safe_load(open(p))
+c["refinement_log"]["drift_check"]["last_run"] = datetime.date.today().isoformat()
+yaml.safe_dump(c, open(p, "w"), sort_keys=False, width=100)
+PY
+
 digest() {  # digest <subject>
   ROOT="$ROOT" python3 - "$WORK/cycle.yaml" "$1" <<'PY'
 import sys, os
@@ -39,7 +50,7 @@ echo "==> before signing, under the agent-operated profile"
 DAVER_ALLOWED_SIGNERS="$OPERATOR/allowed_signers" \
   python3 "$ROOT/engine/daver_cli.py" check "$WORK/cycle.yaml" --stage refine \
   --profile agent-operated --evidence-root "$WORK" 2>&1 \
-  | grep -E "^BLOCKED|^CAN ADVANCE|^BLOCK X-" | sed 's/^/  /' || true
+  | grep -E "^BLOCKED|^CAN ADVANCE|^BLOCK |^  X-" | sed 's/^/  /' || true
 
 echo
 echo "==> what the human is asked to sign"
@@ -65,12 +76,12 @@ yaml.safe_dump(c, open(f"{w}/cycle.yaml", "w"), sort_keys=False, width=100)
 PY
 
 echo
-echo "==> after signing (X-2 satisfied; X-3 still blocks, correctly, because this"
+echo "==> after signing (X-2 satisfied; X-3 reports n/a rather than a pass, because this"
 echo "    fixture's telemetry systems have no registered resolver to re-run)"
 DAVER_ALLOWED_SIGNERS="$OPERATOR/allowed_signers" \
   python3 "$ROOT/engine/daver_cli.py" check "$WORK/cycle.yaml" --stage refine \
   --profile agent-operated --evidence-root "$WORK" 2>&1 \
-  | grep -E "^BLOCKED|^CAN ADVANCE|^BLOCK X-" | sed 's/^/  /' || true
+  | grep -E "^BLOCKED|^CAN ADVANCE|^BLOCK |^  X-" | sed 's/^/  /' || true
 
 echo
 echo "==> tamper: widen the guardrail after the owner signed"
