@@ -7,7 +7,6 @@ spec/evidence.md (normative).
 from __future__ import annotations
 
 import datetime as _dt
-import functools
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -159,36 +158,63 @@ class Context:
         return unwrap(self.resolve_node(ref))
 
 
-@functools.lru_cache(maxsize=1)
-def _no_alias_loader():
-    """SafeLoader that refuses YAML aliases.
+# Ceiling on the size of a cycle document once every YAML alias is followed.
+# Aliases themselves are normal: PyYAML writes `&id001` / `*id001` whenever a
+# document reuses an object (a shared `source` block, say), and real cycles do.
+# What is not normal is a few hundred bytes of nested aliases expanding into
+# millions of nodes the moment the placeholder check, the signature digest or
+# the resolver walk touches them. Real cycles are a few thousand nodes.
+MAX_EXPANDED_NODES = 100_000
 
-    safe_load blocks object construction, not size. Aliases let a few hundred bytes
-    expand into millions of nodes the moment anything walks the tree (the
-    placeholder check, the signature digest, the resolver walk), and every one of
-    those walks runs on the document under examination. A cycle document is data;
-    it has no use for anchors that justifies that.
+
+def _expanded_size(root) -> int:
+    """Nodes the composed YAML tree becomes once aliases are followed.
+
+    Memoised per node, so a shared subtree is measured once and the check stays
+    linear in the text even when the expansion would not be.
     """
     import yaml
+    memo: dict[int, int] = {}
 
-    class _Loader(yaml.SafeLoader):
-        def compose_node(self, parent, index):
-            if self.check_event(yaml.AliasEvent):
-                ev = self.peek_event()
-                raise yaml.composer.ComposerError(
-                    None, None,
-                    f"YAML alias '*{ev.anchor}' is not accepted in a cycle document; "
-                    f"write the value out in full", ev.start_mark)
-            return super().compose_node(parent, index)
+    def size(node) -> int:
+        key = id(node)
+        if key in memo:
+            return memo[key]
+        memo[key] = 1  # a self-referencing alias counts once instead of looping
+        if isinstance(node, yaml.SequenceNode):
+            n = 1 + sum(size(c) for c in node.value)
+        elif isinstance(node, yaml.MappingNode):
+            n = 1 + sum(size(k) + size(v) for k, v in node.value)
+        else:
+            n = 1
+        memo[key] = n
+        return n
 
-    return _Loader
+    return size(root)
+
+
+def _load_yaml(text: str):
+    """yaml.safe_load, refusing a document whose aliases expand past the ceiling."""
+    import yaml
+    loader = yaml.SafeLoader(text)
+    try:
+        node = loader.get_single_node()
+        if node is None:
+            return None
+        n = _expanded_size(node)
+        if n > MAX_EXPANDED_NODES:
+            raise yaml.YAMLError(
+                f"cycle document expands to {n} nodes once YAML aliases are followed "
+                f"(limit {MAX_EXPANDED_NODES}); refusing to load it")
+        return loader.construct_document(node)
+    finally:
+        loader.dispose()
 
 
 def load_cycle(path: str) -> dict:
     import json
-    import yaml
     with open(path) as fh:
         text = fh.read()
     if path.endswith((".yaml", ".yml")):
-        return yaml.load(text, Loader=_no_alias_loader())  # noqa: S506 - SafeLoader subclass
+        return _load_yaml(text)
     return json.loads(text)

@@ -130,22 +130,33 @@ def test_gate_catalogue_is_current():
     assert gen.main(["--check"]) == 0, "run python3 ai/tools/gen_gate_catalogue.py"
 
 
-# --- 9. YAML aliases are refused ------------------------------------------
+# --- 9. YAML alias expansion is bounded, ordinary aliases still load ------
 
-def test_yaml_aliases_are_refused(tmp_path):
+def test_ordinary_yaml_aliases_still_load(tmp_path):
+    """PyYAML writes &id001 / *id001 whenever a document reuses an object, and
+    real cycles do (a shared `source` reused as `measured_by`). 1.2.3 refused
+    every alias and so refused those cycles outright."""
+    src = {"system": "cloudflare", "ref": "analytics.json#/fpr"}
+    path = tmp_path / "shared.cycle.yaml"
+    path.write_text(yaml.safe_dump({"a": {"source": src}, "b": {"measured_by": src}}))
+    assert "*id001" in path.read_text()
+    assert load_cycle(str(path))["b"]["measured_by"] == src
+
+
+def test_alias_expansion_bomb_is_refused(tmp_path):
     """A few hundred bytes of nested aliases expand into millions of nodes the
     moment the placeholder check or the digest walks the document."""
+    lines = ["a0: &a0 [x, x, x, x, x, x, x, x, x, x]"]
+    lines += [f"a{i}: &a{i} [" + ", ".join([f"*a{i-1}"] * 10) + "]" for i in range(1, 6)]
     bomb = tmp_path / "bomb.cycle.yaml"
-    bomb.write_text("a: &a [x, x]\nb: [*a, *a]\n")
-    with pytest.raises(yaml.YAMLError, match="alias"):
+    bomb.write_text("\n".join(lines) + "\n")
+    assert len(bomb.read_text()) < 500
+    with pytest.raises(yaml.YAMLError, match="expands to"):
         load_cycle(str(bomb))
-    plain = tmp_path / "plain.cycle.yaml"
-    plain.write_text("a: &a [x, x]\nb: [y]\n")  # an anchor with no alias is harmless
-    assert load_cycle(str(plain))["a"] == ["x", "x"]
 
 
 def test_chain_writes_a_document_load_cycle_accepts(tmp_path):
-    """load_cycle now refuses aliases, so `daver chain` must never write one."""
+    """`daver chain` writes values out in full, and the result reloads."""
     shared = {"provenance": "asserted", "value": 1, "asserted_by": "a@example.com"}
     path = tmp_path / "c.cycle.yaml"
     _dump(str(path), {"x": shared, "y": shared})
