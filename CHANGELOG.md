@@ -6,6 +6,34 @@ own Versioning section.
 
 ---
 
+## [1.2.4] - 2026-12-15
+
+### Fixed
+
+- **Cycles that reuse a value stopped loading (high).** 1.2.3 refused every YAML alias
+  to stop alias-expansion bombs. PyYAML writes `&id001` / `*id001` whenever a document
+  reuses an object, and real cycles do (a shared `source` reused as `measured_by`), so
+  those cycles failed with "YAML alias ... is not accepted". Aliases load again; a
+  document is refused only if it would expand past 100,000 nodes once every alias is
+  followed.
+
+### Changed
+
+- **The MCP server sets up its own Python environment.** Until now the launcher looked
+  for an interpreter that already had `pyyaml` and `mcp<2`, and when none did it told
+  the user to install them, including with `--break-system-packages`, or to make a venv
+  inside the plugin folder, which every plugin update replaces. Now, on first start, it
+  builds an environment under `~/.local/share/dave-r/` from `ai/mcp/requirements.txt`
+  and reuses it until a release changes that file. Nothing to install by hand. It needs
+  Python 3.11+ and network access to PyPI the first time; `launch.py --provision` does
+  it ahead of time.
+- **One dependency lock for CI and users.** `ai/mcp/requirements.txt` is now resolved
+  for macOS and Linux, x86_64 and arm64, Python 3.11 to 3.14 (Intel macOS excepted:
+  cryptography no longer ships Intel wheels), and installed with `--require-hashes` and
+  binary wheels only. CI builds the environment with the launcher on Ubuntu and macOS,
+  Python 3.11 and 3.14.
+- Hand-configured MCP clients should point at `ai/mcp/launch.py`, not `server.py`.
+
 ## [1.2.3] - 2026-12-15
 
 A review of live `main` found fifteen issues: one that let a repository run its own code

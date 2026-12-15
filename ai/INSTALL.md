@@ -77,10 +77,12 @@ claude plugin install dave-r
 
 `marketplace add` also accepts the GitHub repo URL directly, no local clone needed. Either
 way this registers `skills/dave-r/SKILL.md` and starts the MCP server through
-[`ai/mcp/launch.py`](../ai/mcp/launch.py), which probes a short list of likely `python3`
-interpreters - including a `.venv/` or `venv/` in this checkout - for one with `pyyaml`
-and `mcp<2` importable, and execs into it: the plugin does not need to know in advance
-which interpreter on your machine has the right packages.
+[`ai/mcp/launch.py`](../ai/mcp/launch.py). Nothing to install by hand: on first start the
+launcher builds its own environment under `~/.local/share/dave-r/` from the hash-pinned
+lock `ai/mcp/requirements.txt` (the same one CI installs), and reuses it until a release
+changes the lock. It needs Python 3.11 or newer and network access to PyPI that first
+time; `python3 ai/mcp/launch.py --provision` does the build ahead of time. A `.venv/` in a
+source checkout, or an activated `VIRTUAL_ENV`, is used first if it has the packages.
 [`ai/mcp/plugin.mcp.json`](../ai/mcp/plugin.mcp.json) (named there, not `.mcp.json` at the
 repo root, so opening this repo itself as a Claude Code project doesn't also auto-load it
 a second time, unsubstituted) points `DAVER_WORKSPACE` at your current project directory,
@@ -132,30 +134,25 @@ Using it in place from a checkout works too, in either product: point the agent 
 
 ## 4. As an MCP server, standalone
 
-The plugin (§2) wires this automatically via `ai/mcp/launch.py`. To configure it by hand
-instead, against a bare checkout or a client the plugin format does not cover:
+The plugin (§2) wires this automatically via `ai/mcp/launch.py`. To configure a client by
+hand, point it at the launcher rather than at `server.py` (example below), and it
+manages the environment the same way.
+
+To build an environment yourself instead, use the same lock (any platform, Python 3.11+):
 
 ```bash
-pip install pyyaml "mcp<2" jsonschema referencing
+python3 -m venv .venv && .venv/bin/pip install --require-hashes -r ai/mcp/requirements.txt
 ```
 
-`mcp<2` matters: mcp 2.x renamed `FastMCP` to `MCPServer`, `ai/mcp/server.py` has not
-been migrated, and a bare `pip install mcp` installs 2.x today. `jsonschema` and
-`referencing` are for `daver_validate_schema`.
-
-CI installs the same packages hash-pinned for reproducibility, the way
-`ai/requirements-ci.txt` is: `pip install --require-hashes -r ai/mcp/requirements.txt`.
-That file is resolved for exactly one platform (linux/x86_64, CPython 3.11); it is not
-a portable install command, which is why the command above doesn't use it - a
-different platform or Python version legitimately needs different wheels, and
-`--require-hashes` (correctly) refuses to substitute them.
+`mcp<2` is pinned: mcp 2.x renamed `FastMCP` to `MCPServer` and `ai/mcp/server.py` has
+not been migrated. `jsonschema` and `referencing` are for `daver_validate_schema`.
 
 ```json
 {
   "mcpServers": {
     "dave-r": {
       "command": "python3",
-      "args": ["/absolute/path/to/DAVE-R/ai/mcp/server.py"],
+      "args": ["/absolute/path/to/DAVE-R/ai/mcp/launch.py"],
       "env": {
         "DAVER_WORKSPACE": "/absolute/path/to/your/cycles",
         "DAVER_SPEC": "/absolute/path/to/DAVE-R/ai/spec"
@@ -263,7 +260,7 @@ value. See `ai/engine/daver/resolvers.py`; `file` is about thirty lines.
 ```bash
 python3 ai/engine/daver_cli.py lint                                    # spec self-check
 python3 ai/engine/daver_cli.py check ai/engine/tests/fixtures/reference.cycle.yaml --stage refine
-pip install pytest && python3 -m pytest ai/engine/tests -q             # 168 tests
+pip install pytest && python3 -m pytest ai/engine/tests -q             # 173 tests
 bash ai/examples/signing/demo.sh                                       # needs ssh-keygen
 ```
 

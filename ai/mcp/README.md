@@ -5,24 +5,15 @@
 ## Install
 
 The plugin at the repo root ([`.claude-plugin/`](../../.claude-plugin/), see
-[`ai/INSTALL.md`](../INSTALL.md) §2) wires this server up automatically, picking a
-`python3` with the right packages at launch time via `ai/mcp/launch.py`. What follows is
-for wiring it up by hand instead.
+[`ai/INSTALL.md`](../INSTALL.md) §2) starts this server through `ai/mcp/launch.py`, which
+builds its own environment on first start from the hash-pinned lock
+`ai/mcp/requirements.txt` and reuses it until a release changes the lock. Nothing to
+install by hand. For a client the plugin format does not cover, run the launcher as the
+command (see `ai/INSTALL.md` §4); it behaves the same way.
 
-```bash
-pip install pyyaml "mcp<2" jsonschema referencing
-```
-
-`mcp<2` matters: mcp 2.x renamed `FastMCP` to `MCPServer` and this server has not been
-migrated; a bare `pip install mcp` installs 2.x today. `jsonschema` and `referencing`
-are for `daver_validate_schema`. `pyyaml` comes from the CLI requirement.
-
-CI installs the same packages hash-pinned for reproducibility instead:
-`pip install --require-hashes -r ai/mcp/requirements.txt`, resolved for exactly one
-platform (linux/x86_64, CPython 3.11). That file is not a portable install command -
-a different platform or Python version legitimately needs different wheels, and
-`--require-hashes` correctly refuses to substitute them - which is why it isn't what's
-given above.
+The lock is universal: one file for CI and every user, macOS and Linux, Python 3.11 to
+3.14. `mcp` is pinned below 2.0 because mcp 2.x renamed `FastMCP` to `MCPServer` and this
+server has not been migrated.
 
 Claude Desktop / Claude Code config:
 
@@ -31,7 +22,7 @@ Claude Desktop / Claude Code config:
   "mcpServers": {
     "dave-r": {
       "command": "python3",
-      "args": ["/absolute/path/to/DAVE-R/ai/mcp/server.py"],
+      "args": ["/absolute/path/to/DAVE-R/ai/mcp/launch.py"],
       "env": {
         "DAVER_WORKSPACE": "/absolute/path/to/your/cycles",
         "DAVER_SPEC": "/absolute/path/to/DAVE-R/ai/spec"

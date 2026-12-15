@@ -47,3 +47,33 @@ jobs:
 
       - name: Report what a release would tag (prints only, creates nothing)
         run: claude plugin tag --dry-run
+
+  launcher:
+    # The path every user gets: ai/mcp/launch.py builds its own environment from
+    # ai/mcp/requirements.txt on first start. Run it from scratch on the platforms
+    # and Python versions the lock claims, then serve the tools from what it built.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python: ['3.11', '3.14']
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@0b93645e9fea7318ecaed2b359559ac225c90a2b # v5.3.0
+        with: { python-version: '${{ matrix.python }}' }
+      - name: Launcher builds the environment and the server answers from it
+        env:
+          DAVER_DATA_DIR: ${{ runner.temp }}/dave-r
+          DAVER_WORKSPACE: ${{ github.workspace }}
+        run: |
+          python ai/mcp/launch.py --provision
+          "$DAVER_DATA_DIR"/venv-*/bin/python3 - <<'PY'
+          import asyncio, sys
+          sys.path.insert(0, "ai/mcp")
+          import server
+          tools = asyncio.run(server.mcp.list_tools())
+          assert len(tools) == 11, [t.name for t in tools]
+          print(f"{len(tools)} tools from the launcher-built environment, {sys.version.split()[0]}")
+          PY

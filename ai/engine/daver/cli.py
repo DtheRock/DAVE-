@@ -30,7 +30,7 @@ def _apply_exec_flag(args) -> None:
 def _dump(path: str, cycle: dict) -> None:
     import yaml
     class _NoAliasDumper(yaml.SafeDumper):
-        # load_cycle refuses aliases, so never write one.
+        # Write each value out in full so a chained document reads on its own.
         def ignore_aliases(self, data):
             return True
 
